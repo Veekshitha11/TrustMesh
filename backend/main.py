@@ -1,6 +1,19 @@
 # Import the multi-agent task execution engine
 from core.orchestrator import execute_task
 
+# Query helps validate API query parameters
+from fastapi import Query
+
+# Import the reputation history function
+from core.reputation import get_reputation_history
+
+# Import task history and dashboard functions
+from core.task_history import (
+    get_all_tasks,
+    get_task_by_id,
+    get_dashboard_stats
+)
+
 # Used to apply validation rules to individual sales values
 from typing import Annotated
 
@@ -217,3 +230,105 @@ def run_task(request: TaskRequest):
 
     # Return the analysis, report, verification and activity logs
     return result
+
+
+# ----------------------------------------
+# TASK HISTORY API
+# ----------------------------------------
+
+# Retrieve previously executed tasks
+@app.get("/api/tasks")
+def list_tasks(
+
+    # Return 50 tasks by default
+    # Allow a maximum of 100 in a single request
+    limit: int = Query(
+        default=50,
+        ge=1,
+        le=100
+    ),
+
+    # Specify how many previous records to skip
+    # This will help implement frontend pagination
+    offset: int = Query(
+        default=0,
+        ge=0
+    )
+):
+
+    # Retrieve the stored tasks from SQLite
+    return get_all_tasks(
+        limit=limit,
+        offset=offset
+    )
+
+
+# ----------------------------------------
+# INDIVIDUAL TASK DETAILS API
+# ----------------------------------------
+
+# Retrieve a particular task using its unique ID
+@app.get("/api/tasks/{task_id}")
+def task_details(task_id: str):
+
+    # Search for the requested task
+    task = get_task_by_id(task_id)
+
+    # Return a 404 response if the task does not exist
+    if task is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found"
+        )
+
+    # Return the complete task details
+    return task
+
+
+# ----------------------------------------
+# AGENT REPUTATION HISTORY API
+# ----------------------------------------
+
+# Retrieve all reputation changes for a particular agent
+@app.get("/api/agents/{agent_id}/reputation")
+def agent_reputation_history(agent_id: str):
+
+    # Check whether the requested agent exists
+    agent = get_agent_by_id(agent_id)
+
+    # Reject requests for unknown agents
+    if agent is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Agent not found"
+        )
+
+    # Retrieve the agent's previous reputation changes
+    history = get_reputation_history(agent_id)
+
+    # Return the current score along with historical changes
+    return {
+        "agent_id": agent_id,
+
+        "agent_name": agent["name"],
+
+        "current_reputation": agent["reputation"],
+
+        "total_updates": len(history),
+
+        "history": history
+    }
+
+
+# ----------------------------------------
+# DASHBOARD STATISTICS API
+# ----------------------------------------
+
+# Retrieve real-time statistics from the database
+@app.get("/api/dashboard/stats")
+def dashboard_statistics():
+
+    # Return network performance and reputation statistics
+    return get_dashboard_stats()
