@@ -121,9 +121,15 @@ def simulate_bad_work():
         # Step 1: Atlas performs legitimate sales analysis
         analysis = analyze_sales(sales)
 
-        # Step 2: Generate a correct reference report
-        original_report = generate_report(analysis)
+        # Use a local reference report for isolated security testing
+        original_report = {
+    "title": "Security Test Report",
+    "metrics": deepcopy(analysis),
+    "summary": "Synthetic sales analysis completed.",
+    "recommendation": "Review sales performance."
+        }
 
+        
         # Confirm that Sentinel accepts legitimate work
         original_verification = verify_report(
             sales,

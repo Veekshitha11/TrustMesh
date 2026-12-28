@@ -1,92 +1,93 @@
-# Copy the analysis so that Nova cannot accidentally
-# modify the original result produced by Atlas
+# Copy analytical results without modifying Atlas's output
 from copy import deepcopy
 
+# Import Gemini recommendation service
+from core.ai_service import generate_ai_insights
 
-# Generate a recommendation based on sales direction
+
+# Generate a local recommendation when Gemini is unavailable
 def generate_recommendation(trend):
 
-    # Recommend reviewing successful strategies
-    # when the final sales value is higher
     if trend == "Increasing":
 
         return (
-            "Review the strongest sales days and identify "
-            "which strategies could be repeated."
+            "Review high-performing sales periods, "
+            "identify repeatable strategies and monitor demand."
         )
 
-    # Recommend investigating declining sales
     elif trend == "Decreasing":
 
         return (
-            "Investigate the decline in sales and review "
-            "pricing, customer demand and marketing performance."
+            "Investigate declining sales and review pricing, "
+            "customer engagement and marketing performance."
         )
 
-    # Recommend monitoring performance when sales are stable
-    else:
-
-        return (
-            "Monitor sales performance and explore "
-            "opportunities to improve customer engagement."
-        )
+    return (
+        "Monitor sales consistency and explore opportunities "
+        "to improve customer retention."
+    )
 
 
-# Nova generates a structured sales report
+# Nova generates reports using verified analytical inputs
 def generate_report(analysis):
 
-    # Make an independent copy of the analysis
+    # Preserve the original analysis
     metrics = deepcopy(analysis)
 
-    # Extract important information from the analysis
-    total_revenue = metrics["total_revenue"]
-    average_sales = metrics["average_sales"]
-    highest_sales = metrics["highest_sales"]
-    lowest_sales = metrics["lowest_sales"]
-
-    best_day = metrics["best_day"]
-    worst_day = metrics["worst_day"]
-
+    # Retrieve calculated statistics
+    revenue = metrics["total_revenue"]
+    average = metrics["average_sales"]
+    highest = metrics["highest_sales"]
+    lowest = metrics["lowest_sales"]
+    growth = metrics["growth_rate"]
     trend = metrics["trend"]
-    growth_rate = metrics["growth_rate"]
 
-    # Handle datasets where percentage growth
-    # cannot be calculated
-    if growth_rate is None:
+    # Handle zero initial revenue
+    if growth is None:
 
-        growth_summary = (
+        growth_text = (
             "Percentage growth is unavailable because "
             "the initial sales value was zero."
         )
 
     else:
 
-        # Display percentage growth with two decimal places
-        growth_summary = (
-            f"Overall sales growth was {growth_rate:.2f}%."
+        growth_text = (
+            f"Overall sales growth was {growth:.2f}%."
         )
 
-    # Generate a readable summary using the calculated metrics
+    # Generate the numerical summary deterministically
+    # This avoids relying on AI for mathematical calculations
     summary = (
-        f"The dataset contains {metrics['total_records']} "
-        f"days of sales records. "
-        f"Total revenue was ₹{total_revenue:,.2f}, "
-        f"with average daily sales of ₹{average_sales:,.2f}. "
-        f"The highest sales of ₹{highest_sales:,.2f} "
-        f"were recorded on day {best_day}. "
-        f"The lowest sales of ₹{lowest_sales:,.2f} "
-        f"were recorded on day {worst_day}. "
-        f"{growth_summary}"
+        f"Across {metrics['total_records']} days, "
+        f"total revenue reached ₹{revenue:,.2f}, "
+        f"with average daily sales of ₹{average:,.2f}. "
+        f"The highest sales were ₹{highest:,.2f} "
+        f"on day {metrics['best_day']}. "
+        f"The lowest sales were ₹{lowest:,.2f} "
+        f"on day {metrics['worst_day']}. "
+        f"{growth_text}"
     )
 
-    # Generate a recommendation based on the sales trend
-    recommendation = generate_recommendation(trend)
+    # Attempt AI-powered recommendations
+    ai_insights = generate_ai_insights(metrics)
 
-    # Return the completed structured report
-    # Sentinel will independently verify these metrics
+    # Select the correct recommendation source
+    if ai_insights:
+
+        recommendation = ai_insights
+        source = "Gemini AI"
+
+    else:
+
+        recommendation = generate_recommendation(trend)
+        source = "Local Fallback"
+
+    # Return the report in the existing verification format
     return {
         "title": "Sales Intelligence Report",
         "summary": summary,
         "metrics": metrics,
-        "recommendation": recommendation
+        "recommendation": recommendation,
+        "generation_source": source
     }

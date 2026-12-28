@@ -1,161 +1,146 @@
 # SQLite is a lightweight database built into Python
 import sqlite3
 
-# Path helps us manage file and folder locations
+# Path helps manage database file locations
 from pathlib import Path
 
 
-# Define the database location inside the backend folder
-# __file__ represents the current Python file
-# .parent gives the directory containing this file
-DATABASE_PATH = Path(__file__).parent / "trustmesh.db"
+# ----------------------------------------
+# DATABASE CONFIGURATION
+# ----------------------------------------
 
-# Establish a connection with our SQLite database
+# Store the database inside the backend directory
+# __file__ represents the current Python file
+# .parent represents the folder containing this file
+DATABASE_PATH = Path(__file__).resolve().parent / "trustmesh.db"
+
+
+# ----------------------------------------
+# DATABASE CONNECTION
+# ----------------------------------------
+
 def get_connection():
 
-    # Wait up to 10 seconds if another operation
-    # is currently writing to the database
+    # Connect to the SQLite database
+    # Automatically create the database if it doesn't exist
+    # Wait up to 10 seconds if the database is temporarily locked
     connection = sqlite3.connect(
         DATABASE_PATH,
         timeout=10
     )
 
-    # Allow column access using names
+    # Allow database columns to be accessed using their names
+    # Example: agent["name"] instead of agent[1]
     connection.row_factory = sqlite3.Row
 
-    # Enforce relationships between database tables
-    # This prevents invalid agent and task references
+    # Enable foreign key constraints
+    # This maintains relationships between database tables
     connection.execute("PRAGMA foreign_keys = ON")
 
     return connection
 
 
-        # ----------------------------------------
-        # ATTACK HISTORY TABLE
-        # ----------------------------------------
+# ----------------------------------------
+# INITIALIZE DATABASE
+# ----------------------------------------
 
-        # Store the results of all security simulations
-        # These records will be displayed on the dashboard
-    connection.execute("""
-            CREATE TABLE IF NOT EXISTS attack_history (
-
-                -- Unique identifier for each simulation
-                attack_id TEXT PRIMARY KEY,
-
-                -- Name of the simulated attack
-                attack_type TEXT NOT NULL,
-
-                -- Name of the synthetic malicious agent
-                attacker TEXT NOT NULL,
-
-                -- Explanation of the attempted attack
-                description TEXT NOT NULL,
-
-                -- Defense mechanism used by the network
-                defense TEXT NOT NULL,
-
-                -- 1 means blocked and 0 means successful
-                blocked INTEGER NOT NULL
-                    CHECK(blocked IN (0, 1)),
-
-                -- Attacker reputation before the simulation
-                previous_reputation INTEGER NOT NULL,
-
-                -- Attacker reputation after the simulation
-                new_reputation INTEGER NOT NULL,
-
-                -- Explanation of the simulation outcome
-                message TEXT NOT NULL,
-
-                -- Additional evidence from the simulation
-                details TEXT NOT NULL,
-
-                -- Time at which the simulation occurred
-                created_at TEXT NOT NULL
-            )
-        """)
-
-    
-# Initialize the database and create the required tables
 def initialize_database():
 
-    # Open a database connection
+    # Establish a database connection
     connection = get_connection()
 
     try:
-        # Create the agents table only if it doesn't already exist
-        # This prevents existing data from being deleted on restart
+
+        # Start a transaction for database initialization
+        connection.execute("BEGIN")
+
+        # ========================================
+        # TABLE 1: AGENTS
+        # ========================================
+
+        # Store agent identities, capabilities,
+        # permissions and reputation scores
         connection.execute("""
             CREATE TABLE IF NOT EXISTS agents (
 
-                -- Unique identifier for each agent
+                -- Unique identifier of the agent
                 id TEXT PRIMARY KEY,
 
-                -- Agent name must be unique
+                -- Unique agent name
                 name TEXT UNIQUE NOT NULL,
 
-                -- Person or organization that owns the agent
+                -- Organization or owner of the agent
                 owner TEXT NOT NULL,
 
                 -- Main responsibility of the agent
                 role TEXT NOT NULL,
 
-                -- Skills of the agent stored as a JSON string
+                -- Agent skills stored as JSON
                 capabilities TEXT NOT NULL,
 
-                -- Actions the agent is allowed to perform
+                -- Authorized actions stored as JSON
                 permissions TEXT NOT NULL,
 
-                -- Initial trust score is 50, limited between 0 and 100
+                -- Reputation score between 0 and 100
                 reputation INTEGER DEFAULT 50
                     CHECK(reputation BETWEEN 0 AND 100),
 
-                -- Current agent status, such as active or quarantined
+                -- Current status of the agent
+                -- Possible values include active, suspended
+                -- and quarantined
                 status TEXT DEFAULT 'active',
 
-                -- Public key used for digital signature verification
+                -- Public key for digital signature verification
                 public_key TEXT UNIQUE,
 
-                -- 0 represents unverified and 1 represents verified
+                -- Identity verification status
+                -- 0 represents false and 1 represents true
                 verified INTEGER DEFAULT 0,
 
-                -- Automatically store the registration date and time
+                -- Automatically record registration time
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
-                # Store previously used request identifiers
-        # This prevents attackers from reusing valid signed requests
+        # ========================================
+        # TABLE 2: USED NONCES
+        # ========================================
+
+        # Prevent previously signed requests from being reused
+        # Each request must contain a unique nonce
         connection.execute("""
             CREATE TABLE IF NOT EXISTS used_nonces (
 
-                -- ID of the agent making the request
+                -- ID of the requesting agent
                 agent_id TEXT NOT NULL,
 
-                -- Unique random value generated for each request
+                -- Unique request identifier
                 nonce TEXT NOT NULL,
 
                 -- Time at which the request was accepted
                 created_at INTEGER NOT NULL,
 
-                -- Prevent the same agent from reusing a nonce
-                PRIMARY KEY (agent_id, nonce)
+                -- Prevent duplicate nonce usage by the same agent
+                PRIMARY KEY(agent_id, nonce),
+
+                FOREIGN KEY(agent_id)
+                    REFERENCES agents(id)
             )
         """)
 
-            # ----------------------------------------
-        # TASK HISTORY TABLE
-        # ----------------------------------------
+        # ========================================
+        # TABLE 3: TASKS
+        # ========================================
 
-        # Store completed and rejected tasks
-        # along with their complete execution details
+        # Store completed and rejected collaborative tasks
+        # along with their analysis and verification results
         connection.execute("""
             CREATE TABLE IF NOT EXISTS tasks (
 
-                -- Unique identifier of the task
+                -- Unique identifier for each task
                 task_id TEXT PRIMARY KEY,
 
-                -- Original sales dataset stored as JSON
+                -- Original synthetic sales dataset
                 input_data TEXT NOT NULL,
 
                 -- Unique fingerprint of the dataset
@@ -164,10 +149,10 @@ def initialize_database():
                 -- Final task status
                 status TEXT NOT NULL,
 
-                -- Agents that participated in the task
+                -- Agents involved in task execution
                 agents_involved TEXT NOT NULL,
 
-                -- Statistical analysis generated by Atlas
+                -- Statistical calculations generated by Atlas
                 analysis TEXT NOT NULL,
 
                 -- Report submitted by Nova
@@ -176,35 +161,35 @@ def initialize_database():
                 -- Verification results generated by Sentinel
                 verification TEXT NOT NULL,
 
-                -- Reputation changes applied during this task
+                -- Reputation rewards and penalties
                 reputation_changes TEXT NOT NULL,
 
-                -- Record of agent activities
+                -- Complete record of agent activities
                 activity_logs TEXT NOT NULL,
 
-                -- Time taken to execute the task
+                -- Task execution time in milliseconds
                 execution_time_ms REAL NOT NULL,
 
-                -- Task starting time
+                -- Starting timestamp
                 started_at TEXT NOT NULL,
 
-                -- Task completion time
+                -- Completion timestamp
                 completed_at TEXT NOT NULL
             )
         """)
 
-        # ----------------------------------------
-        # REPUTATION HISTORY TABLE
-        # ----------------------------------------
+        # ========================================
+        # TABLE 4: REPUTATION HISTORY
+        # ========================================
 
-        # Maintain a permanent record of every trust score change
+        # Maintain an audit trail of every reputation change
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reputation_history (
 
-                -- Automatically generated record ID
+                -- Automatically generated record identifier
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
 
-                -- Agent whose reputation was updated
+                -- Agent receiving a reward or penalty
                 agent_id TEXT NOT NULL,
 
                 -- Task responsible for the reputation change
@@ -216,34 +201,39 @@ def initialize_database():
                 -- Reputation after the update
                 new_score INTEGER NOT NULL,
 
-                -- Actual points gained or lost
+                -- Actual number of points gained or lost
                 score_change INTEGER NOT NULL,
 
-                -- Explanation for the reputation update
+                -- Explanation for the reputation change
                 reason TEXT NOT NULL,
 
-                -- Time at which the update occurred
+                -- Time at which the reputation was updated
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
-                -- Prevent multiple score changes for the same
-                -- agent within the same task
+                -- Prevent multiple reputation updates
+                -- for the same agent within the same task
                 UNIQUE(agent_id, task_id),
 
-                FOREIGN KEY(agent_id) REFERENCES agents(id),
-                FOREIGN KEY(task_id) REFERENCES tasks(task_id)
+                -- Associate the record with an existing agent
+                FOREIGN KEY(agent_id)
+                    REFERENCES agents(id),
+
+                -- Associate the record with an existing task
+                FOREIGN KEY(task_id)
+                    REFERENCES tasks(task_id)
             )
         """)
 
-        # ----------------------------------------
-        # DUPLICATE REWARD PREVENTION TABLE
-        # ----------------------------------------
+        # ========================================
+        # TABLE 5: REWARDED DATASETS
+        # ========================================
 
-        # Store fingerprints of datasets that have
-        # already received a successful task reward
+        # Prevent repeated submissions of identical datasets
+        # from generating additional reputation rewards
         connection.execute("""
             CREATE TABLE IF NOT EXISTS rewarded_datasets (
 
-                -- A dataset can only receive a reward once
+                -- Unique SHA-256 fingerprint of the dataset
                 dataset_hash TEXT PRIMARY KEY,
 
                 -- First successful task using this dataset
@@ -252,45 +242,184 @@ def initialize_database():
                 -- Time at which the reward was issued
                 rewarded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
-                FOREIGN KEY(task_id) REFERENCES tasks(task_id)
+                -- Link the reward to the original task
+                FOREIGN KEY(task_id)
+                    REFERENCES tasks(task_id)
             )
         """)
 
-            # ----------------------------------------
-        # HUMAN CONTROL AND QUARANTINE HISTORY
-        # ----------------------------------------
+        # ========================================
+        # TABLE 6: ATTACK HISTORY
+        # ========================================
 
-        # Store manual interventions and automatic
-        # quarantine decisions for future auditing
+        # Store the results of all security simulations
+        # including impersonation, fake reviews and bad work
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS attack_history (
+
+                -- Unique identifier for each simulation
+                attack_id TEXT PRIMARY KEY,
+
+                -- Type of simulated attack
+                attack_type TEXT NOT NULL,
+
+                -- Name of the synthetic malicious agent
+                attacker TEXT NOT NULL,
+
+                -- Description of the attempted attack
+                description TEXT NOT NULL,
+
+                -- Defense mechanism used by the network
+                defense TEXT NOT NULL,
+
+                -- 1 means the defense passed
+                -- 0 means the defense failed
+                blocked INTEGER NOT NULL
+                    CHECK(blocked IN (0, 1)),
+
+                -- Attacker reputation before simulation
+                previous_reputation INTEGER NOT NULL,
+
+                -- Attacker reputation after simulation
+                new_reputation INTEGER NOT NULL,
+
+                -- Explanation of the simulation outcome
+                message TEXT NOT NULL,
+
+                -- Additional simulation evidence stored as JSON
+                details TEXT NOT NULL,
+
+                -- Record the simulation timestamp
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        # ========================================
+        # TABLE 7: CONTROL HISTORY
+        # ========================================
+
+        # Store human interventions and automatic
+        # quarantine decisions for accountability
         connection.execute("""
             CREATE TABLE IF NOT EXISTS control_history (
 
-                -- Unique identifier for each control action
+                -- Automatically generated intervention ID
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
 
-                -- Type of action performed
+                -- Type of control action performed
                 action TEXT NOT NULL,
 
-                -- Agent affected by the action, if applicable
+                -- Agent affected by the intervention
+                -- Can be NULL for task-level actions
                 agent_id TEXT,
 
-                -- Task affected by the action, if applicable
+                -- Task affected by the intervention
+                -- Can be NULL for agent-level actions
                 task_id TEXT,
 
-                -- Who initiated the action
+                -- Human operator or automated system
                 performed_by TEXT NOT NULL,
 
                 -- Explanation for the intervention
                 reason TEXT NOT NULL,
 
-                -- Automatically record the time of the action
+                -- Automatically record intervention time
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
-        # Save the database changes permanently
+        # ========================================
+        # DATABASE INDEXES
+        # ========================================
+
+        # Improve performance when retrieving task history
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_tasks_completed_at
+            ON tasks(completed_at)
+        """)
+
+        # Improve performance when retrieving agent reputation
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_reputation_agent_id
+            ON reputation_history(agent_id)
+        """)
+
+        # Improve performance when retrieving security events
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attack_created_at
+            ON attack_history(created_at)
+        """)
+
+        # Improve performance when retrieving control history
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_control_created_at
+            ON control_history(created_at)
+        """)
+
+        # ========================================
+        # SAVE DATABASE CHANGES
+        # ========================================
+
+        # Permanently save all tables and indexes
         connection.commit()
 
+        print("TrustMesh database initialized successfully")
+
+    except sqlite3.Error as error:
+
+        # Undo incomplete database initialization
+        connection.rollback()
+
+        # Display the database error in the terminal
+        print("Database initialization error:", error)
+
+        # Stop initialization if a database operation fails
+        raise
+
     finally:
-        # Always close the connection, even if an error occurs
+
+        # Always close the database connection
+        connection.close()
+
+
+# ----------------------------------------
+# MANUAL DATABASE INITIALIZATION
+# ----------------------------------------
+
+# Allow the database to be initialized directly
+# using the command: python database.py
+if __name__ == "__main__":
+
+    # Create all missing database tables
+    initialize_database()
+
+    # Connect to the initialized database
+    connection = get_connection()
+
+    try:
+
+        # Retrieve all application database tables
+        tables = connection.execute("""
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+            AND name NOT LIKE 'sqlite_%'
+            ORDER BY name
+        """).fetchall()
+
+        # Display the database location
+        print("\nDatabase location:", DATABASE_PATH)
+
+        # Display the available tables
+        print("\nAvailable tables:")
+
+        for table in tables:
+            print("-", table["name"])
+
+        # Display the total number of application tables
+        print("\nTotal tables:", len(tables))
+
+    finally:
+
+        # Close the database connection
         connection.close()
