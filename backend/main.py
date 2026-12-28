@@ -1,13 +1,138 @@
-# Import integrated malicious agent simulations
-# Each scenario runs in an isolated agent network
+# ============================================================
+# TRUSTMESH - MAIN BACKEND APPLICATION
+# ============================================================
+# This file manages:
+# - FastAPI application initialization
+# - Database initialization
+# - Agent registration and discovery
+# - Task execution
+# - Reputation history
+# - Security simulations
+# - Human supervision
+# - Deployment configuration
+# ============================================================
+
+
+# ------------------------------------------------------------
+# STANDARD PYTHON IMPORTS
+# ------------------------------------------------------------
+
+# Access environment variables
+import os
+
+# Securely compare operator authentication keys
+import secrets
+
+# Handle file and directory paths
+from pathlib import Path
+
+# Manage application startup and shutdown
+from contextlib import asynccontextmanager
+
+# Define request validation types
+from typing import Annotated, Literal
+
+
+# ------------------------------------------------------------
+# THIRD-PARTY IMPORTS
+# ------------------------------------------------------------
+
+# Load environment variables from the local .env file
+from dotenv import load_dotenv
+
+# Import FastAPI components
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Depends,
+    Header,
+    Query
+)
+
+# Allow communication between frontend and backend
+from fastapi.middleware.cors import CORSMiddleware
+
+# Validate incoming request data
+from pydantic import BaseModel, Field
+
+
+# ------------------------------------------------------------
+# ENVIRONMENT CONFIGURATION
+# ------------------------------------------------------------
+
+# Locate the backend directory
+BASE_DIR = Path(__file__).resolve().parent
+
+# Load local environment variables
+# Render environment variables are also supported automatically
+load_dotenv(BASE_DIR / ".env")
+
+
+# ------------------------------------------------------------
+# DATABASE IMPORTS
+# ------------------------------------------------------------
+
+# Initialize SQLite database tables
+from database import initialize_database
+
+
+# ------------------------------------------------------------
+# AGENT REGISTRY IMPORTS
+# ------------------------------------------------------------
+
+from core.registry import (
+    initialize_agents,
+    get_all_agents,
+    get_agent_by_id
+)
+
+
+# ------------------------------------------------------------
+# SECURITY AND DISCOVERY IMPORTS
+# ------------------------------------------------------------
+
+# Generate and initialize agent identities
+from core.security import initialize_agent_keys
+
+# Automatically discover suitable collaborating agents
+from core.discovery import discover_agent
+
+
+# ------------------------------------------------------------
+# TASK EXECUTION AND HISTORY IMPORTS
+# ------------------------------------------------------------
+
+# Manage collaborative task execution
+from core.orchestrator import execute_task
+
+# Retrieve task history and dashboard statistics
+from core.task_history import (
+    get_all_tasks,
+    get_task_by_id,
+    get_dashboard_stats
+)
+
+
+# ------------------------------------------------------------
+# REPUTATION IMPORTS
+# ------------------------------------------------------------
+
+# Retrieve historical reputation changes
+from core.reputation import get_reputation_history
+
+
+# ------------------------------------------------------------
+# SECURITY SIMULATION IMPORTS
+# ------------------------------------------------------------
+
+# Import isolated malicious agent simulations
 from attacks.lab import (
     simulate_impersonation,
     simulate_fake_reviews,
     simulate_bad_work
 )
 
-
-# Import attack history and security statistics functions
+# Store and retrieve simulation results
 from core.attack_history import (
     save_attack_result,
     get_attack_history,
@@ -15,25 +140,14 @@ from core.attack_history import (
 )
 
 
-# Read environment variables
-import os
+# ------------------------------------------------------------
+# HUMAN CONTROL AND QUARANTINE IMPORTS
+# ------------------------------------------------------------
 
-# Securely compare operator authorization keys
-import secrets
-
-# Locate the backend environment file
-from pathlib import Path
-
-# Load environment variables from .env
-from dotenv import load_dotenv
-
-# FastAPI dependencies and request headers
-from fastapi import Depends, Header
-
-# Import the shared background task controller
+# Manage active task execution and operator controls
 from core.human_control import task_controller
 
-# Import agent management and quarantine functions
+# Manage agent suspension, restoration and quarantine
 from core.quarantine import (
     suspend_agent,
     restore_agent,
@@ -42,73 +156,31 @@ from core.quarantine import (
     quarantine_existing_agents
 )
 
-# Import the multi-agent task execution engine
-from core.orchestrator import execute_task
 
-# Query helps validate API query parameters
-from fastapi import Query
-
-# Import the reputation history function
-from core.reputation import get_reputation_history
-
-# Import task history and dashboard functions
-from core.task_history import (
-    get_all_tasks,
-    get_task_by_id,
-    get_dashboard_stats
-)
-
-# Used to apply validation rules to individual sales values
-from typing import Annotated
-
-# Pydantic validates incoming API request data
-from pydantic import BaseModel, Field
-
-# Literal restricts a field to specific allowed values
-from typing import Literal
-
-# Import the agent identity initialization function
-from core.security import initialize_agent_keys
-
-# Import the automatic agent discovery function
-from core.discovery import discover_agent
-
-# Used to manage application startup and shutdown events
-from contextlib import asynccontextmanager
-
-# FastAPI is used to create REST API endpoints
-# HTTPException is used to return appropriate error responses
-from fastapi import FastAPI, HTTPException
-
-# CORS allows our React frontend to communicate with the backend
-from fastapi.middleware.cors import CORSMiddleware
-
-# Import the database initialization function
-from database import initialize_database
-
-# Import agent management functions from the registry
-from core.registry import (
-    initialize_agents,
-    get_all_agents,
-    get_agent_by_id
-)
-
-# Load environment variables from the backend folder
-load_dotenv(
-    Path(__file__).resolve().parent / ".env"
-)
-
+# ============================================================
+# OPERATOR AUTHENTICATION
+# ============================================================
 
 # Read the private operator key from the environment
 OPERATOR_API_KEY = os.getenv("OPERATOR_API_KEY")
 
 
-# Validate administrative requests
 def verify_operator(
     x_operator_key: str = Header(default="")
 ):
+    """
+    Verify the operator key before allowing protected actions.
 
-    # Prevent administrative access when no key is configured
+    Protected actions include:
+    - Task execution
+    - Security simulations
+    - Pause and resume
+    - Emergency stop
+    - Agent suspension and restoration
+    - Administrative history
+    """
+
+    # Prevent protected actions when the server key is missing
     if not OPERATOR_API_KEY:
 
         raise HTTPException(
@@ -116,7 +188,7 @@ def verify_operator(
             detail="Operator key is not configured"
         )
 
-    # Compare the supplied key with the configured key
+    # Securely compare the provided key with the server key
     if not secrets.compare_digest(
         x_operator_key.encode("utf-8"),
         OPERATOR_API_KEY.encode("utf-8")
@@ -127,31 +199,44 @@ def verify_operator(
             detail="Invalid operator authorization"
         )
 
+    # Authentication successful
     return True
 
-# Initialize all required services when the server starts
+
+# ============================================================
+# APPLICATION STARTUP
+# ============================================================
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """
+    Initialize required resources when the backend starts.
+    """
 
-
-    # Create all required database tables
+    # Create database tables if they do not exist
     initialize_database()
 
-    # Register the default agents
+    # Register default agents
+    # Atlas, Nova and Sentinel
     initialize_agents()
 
     # Initialize cryptographic identities
     initialize_agent_keys()
 
-    # Check whether any previously stored agents
-    # require automatic quarantine
+    # Check existing agents for automatic quarantine
     quarantine_existing_agents()
 
-    # Allow the backend to accept requests
+    # Allow the application to serve requests
     yield
 
+    # Application shutdown occurs after this point
 
-# Create the FastAPI application
+
+# ============================================================
+# FASTAPI APPLICATION
+# ============================================================
+
+# Create the main FastAPI application
 app = FastAPI(
     title="TrustMesh API",
     description="A Social Network for AI Agents",
@@ -160,66 +245,98 @@ app = FastAPI(
 )
 
 
-# Configure Cross-Origin Resource Sharing (CORS)
-# Our frontend and backend run on different ports
-# Frontend: 5173
-# Backend: 8000
+# ============================================================
+# CORS CONFIGURATION FOR LOCAL AND DEPLOYED FRONTEND
+# ============================================================
+
+# Allow local Vite development servers
+allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+]
+
+# Read the deployed frontend URL from Render
+frontend_url = os.getenv(
+    "FRONTEND_URL",
+    ""
+).strip().rstrip("/")
+
+# Allow the deployed frontend when configured
+if frontend_url:
+    allowed_origins.append(frontend_url)
+
+
+# Configure communication between React and FastAPI
 app.add_middleware(
     CORSMiddleware,
 
-    # Allow requests from our local React frontend
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    # Allow only configured frontend origins
+    allow_origins=allowed_origins,
 
-    # We are not using browser authentication cookies
+    # TrustMesh uses an operator header instead of cookies
     allow_credentials=False,
 
-    # HTTP methods permitted from the frontend
+    # Allow the HTTP methods used by the application
     allow_methods=["GET", "POST"],
 
-    # Allow request headers such as Content-Type
-    allow_headers=["*"]
+    # Allow JSON requests and operator authentication
+    allow_headers=[
+        "Content-Type",
+        "X-Operator-Key"
+    ]
 )
 
-# Define the expected structure of a discovery request
-# FastAPI automatically validates incoming request data
-class DiscoveryRequest(BaseModel):
 
-    # Allow only discovery requests for this endpoint
+# ============================================================
+# REQUEST VALIDATION MODELS
+# ============================================================
+
+
+# ------------------------------------------------------------
+# SIGNED AGENT DISCOVERY REQUEST
+# ------------------------------------------------------------
+
+class DiscoveryRequest(BaseModel):
+    """
+    Validate incoming signed discovery requests.
+    """
+
+    # Ensure the request is intended for agent discovery
     purpose: Literal["discover_agent"]
 
-    # Unique ID of the requesting agent
+    # Unique identifier of the requesting agent
     agent_id: str = Field(
         min_length=36,
         max_length=36
     )
 
-    # The skill that the requesting agent needs
+    # Required capability of the collaborating agent
     capability: str = Field(
         min_length=1,
         max_length=100
     )
 
-    # Time at which the request was generated
+    # Request creation timestamp
     timestamp: int
 
-    # Unique identifier to prevent replay attacks
+    # Unique value used to prevent replay attacks
     nonce: str = Field(
         min_length=32,
         max_length=32
     )
 
-    # Digital signature generated by the requesting agent
+    # Encoded Ed25519 digital signature
     signature: str = Field(
         min_length=88,
         max_length=88
     )
 
-# Define validation rules for individual sales values
-# Each value must be a non-negative number
-# with a maximum of two decimal places
+
+# ------------------------------------------------------------
+# SALES DATA VALIDATION
+# ------------------------------------------------------------
+
+# Validate each individual sales value
 SalesValue = Annotated[
     float,
     Field(
@@ -232,21 +349,48 @@ SalesValue = Annotated[
 ]
 
 
-# Define the structure of incoming sales analysis requests
 class TaskRequest(BaseModel):
+    """
+    Validate the sales dataset submitted by the operator.
+    """
 
-    # Require at least two sales values for comparison
-    # Limit the dataset size to keep processing manageable
+    # Require between 2 and 1000 sales values
     sales: list[SalesValue] = Field(
         min_length=2,
         max_length=1000,
         description="Synthetic daily sales values in INR"
-    )    
+    )
 
-# Root endpoint
-# Used to confirm that the backend is running
+
+# ------------------------------------------------------------
+# HUMAN INTERVENTION REQUEST
+# ------------------------------------------------------------
+
+class InterventionRequest(BaseModel):
+    """
+    Require an explanation for administrative actions.
+    """
+
+    reason: str = Field(
+        min_length=5,
+        max_length=500
+    )
+
+
+# ============================================================
+# BASIC APPLICATION ENDPOINTS
+# ============================================================
+
+
+# ------------------------------------------------------------
+# ROOT ENDPOINT
+# ------------------------------------------------------------
+
 @app.get("/")
 def home():
+    """
+    Confirm that the backend is running.
+    """
 
     return {
         "message": "TrustMesh Backend is Running",
@@ -254,109 +398,153 @@ def home():
     }
 
 
-# Health check endpoint
-# The frontend can use this to check backend availability
+# ------------------------------------------------------------
+# HEALTH CHECK ENDPOINT
+# ------------------------------------------------------------
+
 @app.get("/api/health")
 def health():
+    """
+    Allow the frontend and hosting platform to check
+    whether the backend is available.
+    """
 
     return {
         "status": "online"
     }
 
 
-# Retrieve all registered agent profiles
-# This endpoint will be used by the Agent Dashboard
+# ============================================================
+# AGENT REGISTRY ENDPOINTS
+# ============================================================
+
+
+# ------------------------------------------------------------
+# GET ALL REGISTERED AGENTS
+# ------------------------------------------------------------
+
 @app.get("/api/agents")
 def list_agents():
+    """
+    Return all registered agent profiles.
+    """
 
     return get_all_agents()
 
 
-# Retrieve a specific agent using its unique ID
+# ------------------------------------------------------------
+# GET A SPECIFIC AGENT
+# ------------------------------------------------------------
+
 @app.get("/api/agents/{agent_id}")
 def agent_details(agent_id: str):
+    """
+    Retrieve an agent using its unique identifier.
+    """
 
-    # Search for the requested agent in the database
+    # Search for the requested agent
     agent = get_agent_by_id(agent_id)
 
-    # Return a 404 error if the agent doesn't exist
+    # Return an error if the agent does not exist
     if agent is None:
+
         raise HTTPException(
             status_code=404,
             detail="Agent not found"
         )
 
-    # Return the requested agent's profile
+    # Return the agent profile
     return agent
 
-# Automatically discover a suitable partner agent
+
+# ============================================================
+# AUTOMATIC AGENT DISCOVERY
+# ============================================================
+
 @app.post("/api/discover")
 def discover_partner(request: DiscoveryRequest):
+    """
+    Verify the signed discovery request and automatically
+    select an eligible collaborating agent.
+    """
 
-    # Convert the validated Pydantic model into a dictionary
+    # Convert validated request into a Python dictionary
     request_data = request.model_dump()
 
-    # Verify the identity and find the best matching agent
+    # Verify identity, permissions and agent eligibility
     result = discover_agent(request_data)
 
-    # Return the discovery result to the caller
+    # Return the selected agent and discovery explanation
     return result
 
-# Start a supervised task in the background
-# HTTP 202 means the task has been accepted for processing
-@app.post("/api/tasks/execute", status_code=202)
+
+# ============================================================
+# COLLABORATIVE TASK EXECUTION
+# ============================================================
+
+@app.post(
+    "/api/tasks/execute",
+    status_code=202
+)
 def run_task(
     request: TaskRequest,
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Start a collaborative sales analysis task.
 
-    # Start background execution and immediately return the task ID
+    Only an authenticated operator can initiate execution.
+    """
+
+    # Start the background collaboration workflow
     return task_controller.start_task(request.sales)
 
 
-# ----------------------------------------
-# TASK HISTORY API
-# ----------------------------------------
+# ============================================================
+# TASK HISTORY ENDPOINTS
+# ============================================================
 
-# Retrieve previously executed tasks
+
+# ------------------------------------------------------------
+# GET ALL PREVIOUS TASKS
+# ------------------------------------------------------------
+
 @app.get("/api/tasks")
 def list_tasks(
-
-    # Return 50 tasks by default
-    # Allow a maximum of 100 in a single request
     limit: int = Query(
         default=50,
         ge=1,
         le=100
     ),
-
-    # Specify how many previous records to skip
-    # This will help implement frontend pagination
     offset: int = Query(
         default=0,
         ge=0
     )
 ):
+    """
+    Retrieve task history with pagination support.
+    """
 
-    # Retrieve the stored tasks from SQLite
     return get_all_tasks(
         limit=limit,
         offset=offset
     )
 
 
-# ----------------------------------------
-# INDIVIDUAL TASK DETAILS API
-# ----------------------------------------
+# ------------------------------------------------------------
+# GET A SPECIFIC TASK
+# ------------------------------------------------------------
 
-# Retrieve a particular task using its unique ID
 @app.get("/api/tasks/{task_id}")
 def task_details(task_id: str):
+    """
+    Retrieve a single task using its unique identifier.
+    """
 
-    # Search for the requested task
+    # Search for the task
     task = get_task_by_id(task_id)
 
-    # Return a 404 response if the task does not exist
+    # Handle missing tasks
     if task is None:
 
         raise HTTPException(
@@ -364,22 +552,24 @@ def task_details(task_id: str):
             detail="Task not found"
         )
 
-    # Return the complete task details
+    # Return the complete task information
     return task
 
 
-# ----------------------------------------
-# AGENT REPUTATION HISTORY API
-# ----------------------------------------
+# ============================================================
+# REPUTATION HISTORY
+# ============================================================
 
-# Retrieve all reputation changes for a particular agent
 @app.get("/api/agents/{agent_id}/reputation")
 def agent_reputation_history(agent_id: str):
+    """
+    Retrieve an agent's reputation score and previous changes.
+    """
 
-    # Check whether the requested agent exists
+    # Retrieve the agent profile
     agent = get_agent_by_id(agent_id)
 
-    # Reject requests for unknown agents
+    # Reject invalid agent identifiers
     if agent is None:
 
         raise HTTPException(
@@ -387,90 +577,116 @@ def agent_reputation_history(agent_id: str):
             detail="Agent not found"
         )
 
-    # Retrieve the agent's previous reputation changes
+    # Retrieve previous reputation updates
     history = get_reputation_history(agent_id)
 
-    # Return the current score along with historical changes
+    # Return current reputation and historical changes
     return {
         "agent_id": agent_id,
-
         "agent_name": agent["name"],
-
         "current_reputation": agent["reputation"],
-
         "total_updates": len(history),
-
         "history": history
     }
 
 
-# ----------------------------------------
-# DASHBOARD STATISTICS API
-# ----------------------------------------
+# ============================================================
+# DASHBOARD STATISTICS
+# ============================================================
 
-# Retrieve real-time statistics from the database
 @app.get("/api/dashboard/stats")
 def dashboard_statistics():
+    """
+    Return aggregated statistics for the dashboard.
+    """
 
-    # Return network performance and reputation statistics
     return get_dashboard_stats()
 
 
-# ========================================
-# ATTACK SIMULATION API ENDPOINTS
-# ========================================
+# ============================================================
+# SECURITY SIMULATION ENDPOINTS
+# ============================================================
+# Simulation execution requires operator authentication.
+# Public visitors can still inspect previous results.
+# ============================================================
 
 
-# ----------------------------------------
-# ATTACK 1: IMPERSONATION
-# ----------------------------------------
+# ------------------------------------------------------------
+# ATTACK 1 - IMPERSONATION
+# ------------------------------------------------------------
 
-@app.post("/api/attacks/impersonation")
+@app.post(
+    "/api/attacks/impersonation",
+    dependencies=[Depends(verify_operator)]
+)
 def run_impersonation_attack():
+    """
+    Simulate Phantom attempting to impersonate Atlas.
+    """
 
-    # Execute the isolated identity verification simulation
+    # Execute the isolated impersonation simulation
     result = simulate_impersonation()
 
-    # Store the simulation evidence in the database
+    # Save and return the simulation result
     return save_attack_result(result)
 
 
-# ----------------------------------------
-# ATTACK 2: FAKE REVIEWS
-# ----------------------------------------
+# ------------------------------------------------------------
+# ATTACK 2 - FAKE REVIEWS
+# ------------------------------------------------------------
 
-@app.post("/api/attacks/fake-reviews")
+@app.post(
+    "/api/attacks/fake-reviews",
+    dependencies=[Depends(verify_operator)]
+)
 def run_fake_review_attack():
+    """
+    Simulate Sybil attempting to manipulate reputation
+    through additional synthetic reviewer accounts.
+    """
 
-    # Execute the synthetic reputation manipulation test
+    # Execute the isolated fake review simulation
     result = simulate_fake_reviews()
 
     # Save and return the simulation result
     return save_attack_result(result)
 
 
-# ----------------------------------------
-# ATTACK 3: BAD WORK
-# ----------------------------------------
+# ------------------------------------------------------------
+# ATTACK 3 - BAD WORK
+# ------------------------------------------------------------
 
-@app.post("/api/attacks/bad-work")
+@app.post(
+    "/api/attacks/bad-work",
+    dependencies=[Depends(verify_operator)]
+)
 def run_bad_work_attack():
+    """
+    Simulate Rogue submitting incorrect numerical work.
+    """
 
-    # Execute the incorrect work verification simulation
+    # Execute the isolated incorrect report simulation
     result = simulate_bad_work()
 
     # Save and return the simulation result
     return save_attack_result(result)
 
 
-# ----------------------------------------
-# RUN ALL THREE ATTACK SIMULATIONS
-# ----------------------------------------
+# ------------------------------------------------------------
+# RUN ALL SECURITY SIMULATIONS
+# ------------------------------------------------------------
 
-@app.post("/api/attacks/run-all")
+@app.post(
+    "/api/attacks/run-all",
+    dependencies=[Depends(verify_operator)]
+)
 def run_all_attacks():
+    """
+    Execute all three security simulations and calculate
+    the overall defense test pass rate.
+    """
 
-    # Store the three available simulation functions
+    # Store the available simulation functions
     simulations = [
         simulate_impersonation,
         simulate_fake_reviews,
@@ -483,143 +699,141 @@ def run_all_attacks():
     # Execute each simulation independently
     for simulation in simulations:
 
-        # Run the security simulation
+        # Run the current simulation
         result = simulation()
 
-        # Store its outcome in the database
+        # Store the result in SQLite
         save_attack_result(result)
 
-        # Add the result to the final response
+        # Add the result to the response
         results.append(result)
 
-    # Count the number of successful defenses
+    # Count successfully blocked attacks
     blocked_count = sum(
         1 for result in results
         if result["blocked"]
     )
 
-    # Calculate the defense test pass percentage
+    # Calculate the percentage of successful defenses
     defense_rate = round(
         (blocked_count / len(results)) * 100,
         2
     )
 
-    # Return a combined security test report
+    # Return the complete security evaluation
     return {
         "total_simulations": len(results),
-
         "blocked_attacks": blocked_count,
-
         "failed_defenses": (
             len(results) - blocked_count
         ),
-
         "defense_rate": defense_rate,
-
         "results": results
     }
 
 
-# ----------------------------------------
-# ATTACK HISTORY
-# ----------------------------------------
+# ------------------------------------------------------------
+# SECURITY SIMULATION HISTORY
+# ------------------------------------------------------------
 
 @app.get("/api/attacks/history")
 def attack_history(
-
-    # Return the most recent 50 simulations by default
     limit: int = Query(
         default=50,
         ge=1,
         le=100
     )
 ):
+    """
+    Retrieve previous security simulation results.
+    """
 
-    # Retrieve previously executed attack simulations
     return get_attack_history(limit)
 
 
-# ----------------------------------------
-# SECURITY STATISTICS
-# ----------------------------------------
+# ------------------------------------------------------------
+# SECURITY SIMULATION STATISTICS
+# ------------------------------------------------------------
 
 @app.get("/api/attacks/stats")
 def attack_statistics():
+    """
+    Retrieve aggregated security statistics.
+    """
 
-    # Retrieve aggregated security test statistics
     return get_attack_statistics()
 
 
-# ========================================
-# HUMAN CONTROL API ENDPOINTS
-# ========================================
+# ============================================================
+# HUMAN SUPERVISION ENDPOINTS
+# ============================================================
 
 
-# Define the request body for manual agent interventions
-class InterventionRequest(BaseModel):
-
-    # Require an explanation for administrative actions
-    reason: str = Field(
-        min_length=5,
-        max_length=500
-    )
-
-
-# ----------------------------------------
-# LIVE TASK MONITORING
-# ----------------------------------------
+# ------------------------------------------------------------
+# GET CURRENT TASK STATUS
+# ------------------------------------------------------------
 
 @app.get("/api/control/status")
 def get_current_task_status(
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Return the active task status, progress and activity logs.
+    """
 
-    # Return the current agent, progress and live activity logs
     return task_controller.get_status()
 
 
-# ----------------------------------------
-# PAUSE TASK
-# ----------------------------------------
+# ------------------------------------------------------------
+# PAUSE TASK EXECUTION
+# ------------------------------------------------------------
 
 @app.post("/api/control/pause")
 def pause_current_task(
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Request a pause in the current collaboration workflow.
+    """
 
-    # Request the current task to pause
     return task_controller.pause_task()
 
 
-# ----------------------------------------
-# RESUME TASK
-# ----------------------------------------
+# ------------------------------------------------------------
+# RESUME TASK EXECUTION
+# ------------------------------------------------------------
 
 @app.post("/api/control/resume")
 def resume_current_task(
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Continue a previously paused workflow.
+    """
 
-    # Continue a previously paused task
     return task_controller.resume_task()
 
 
-# ----------------------------------------
+# ------------------------------------------------------------
 # EMERGENCY STOP
-# ----------------------------------------
+# ------------------------------------------------------------
 
 @app.post("/api/control/stop")
 def emergency_stop(
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Request cancellation of the active workflow.
 
-    # Request cancellation of the running or paused task
+    Cancellation takes effect at workflow checkpoints.
+    """
+
     return task_controller.stop_task()
 
 
-# ----------------------------------------
-# MANUALLY SUSPEND AGENT
-# ----------------------------------------
+# ------------------------------------------------------------
+# MANUALLY SUSPEND AN AGENT
+# ------------------------------------------------------------
 
 @app.post("/api/control/agents/{agent_id}/suspend")
 def manually_suspend_agent(
@@ -627,17 +841,19 @@ def manually_suspend_agent(
     request: InterventionRequest,
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Suspend an agent and record the operator's reason.
+    """
 
-    # Prevent an agent from participating in future operations
     return suspend_agent(
         agent_id=agent_id,
         reason=request.reason
     )
 
 
-# ----------------------------------------
-# MANUALLY RESTORE AGENT
-# ----------------------------------------
+# ------------------------------------------------------------
+# RESTORE A SUSPENDED AGENT
+# ------------------------------------------------------------
 
 @app.post("/api/control/agents/{agent_id}/restore")
 def manually_restore_agent(
@@ -645,44 +861,47 @@ def manually_restore_agent(
     request: InterventionRequest,
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Restore an eligible suspended agent.
+    """
 
-    # Restore an eligible suspended agent
     return restore_agent(
         agent_id=agent_id,
         reason=request.reason
     )
 
 
-# ----------------------------------------
-# LIST QUARANTINED AGENTS
-# ----------------------------------------
+# ------------------------------------------------------------
+# GET QUARANTINED AGENTS
+# ------------------------------------------------------------
 
 @app.get("/api/control/quarantined")
 def list_quarantined_agents(
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Retrieve agents currently under quarantine.
+    """
 
-    # Retrieve agents automatically isolated by the system
     return get_quarantined_agents()
 
 
-# ----------------------------------------
-# HUMAN INTERVENTION HISTORY
-# ----------------------------------------
+# ------------------------------------------------------------
+# GET ADMINISTRATIVE INTERVENTION HISTORY
+# ------------------------------------------------------------
 
 @app.get("/api/control/history")
 def control_history(
-
-    # Limit the number of control records returned
     limit: int = Query(
         default=50,
         ge=1,
         le=100
     ),
-
-    # Require valid operator authentication
     operator: bool = Depends(verify_operator)
 ):
+    """
+    Retrieve recorded administrative interventions,
+    including suspension, restoration and quarantine.
+    """
 
-    # Retrieve the latest human and automatic interventions
     return get_control_history(limit)
