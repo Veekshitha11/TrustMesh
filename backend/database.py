@@ -71,6 +71,25 @@ def initialize_database():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        
+                # Store previously used request identifiers
+        # This prevents attackers from reusing valid signed requests
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS used_nonces (
+
+                -- ID of the agent making the request
+                agent_id TEXT NOT NULL,
+
+                -- Unique random value generated for each request
+                nonce TEXT NOT NULL,
+
+                -- Time at which the request was accepted
+                created_at INTEGER NOT NULL,
+
+                -- Prevent the same agent from reusing a nonce
+                PRIMARY KEY (agent_id, nonce)
+            )
+        """)
 
         # Save the database changes permanently
         connection.commit()

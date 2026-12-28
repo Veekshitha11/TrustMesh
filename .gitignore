@@ -10,3 +10,13 @@ __pycache__/
 !.env.example
 *.db
 *.sqlite3
+
+# Private keys used by AI agents
+backend/private_keys/
+*.pem
+*.key
+
+# SQLite temporary files
+*.db-wal
+*.db-shm
+*.db-journal
