@@ -1,6 +1,7 @@
 # Generate unique identifiers for individual tasks
 import uuid
-
+# Retrieve the latest agent status before execution
+from core.registry import get_agent_by_id
 # Import the task history and reputation processing function
 from core.task_history import save_task
 
@@ -134,21 +135,55 @@ def find_analyst():
     )
 
 
-# Execute the correct implementation for a selected agent
+
+# Execute an agent only after verifying its current status
 def execute_agent(agent, expected_handler, *args):
 
-    # Retrieve the implementation associated with this agent
-    handler = AGENT_HANDLERS.get(agent["name"])
+    # Retrieve the latest database record
+    # An agent may have been suspended after discovery
+    current_agent = get_agent_by_id(agent["id"])
 
-    # Prevent unsupported agents from executing another role
+    # Reject agents that no longer exist
+    if current_agent is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Agent no longer exists"
+        )
+
+    # Prevent suspended and quarantined agents from working
+    if current_agent["status"] != "active":
+
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"{current_agent['name']} is currently "
+                f"{current_agent['status']}"
+            )
+        )
+
+    # Ensure that identity verification is still valid
+    if not current_agent["verified"]:
+
+        raise HTTPException(
+            status_code=403,
+            detail="Agent identity is not verified"
+        )
+
+    # Retrieve the approved implementation
+    handler = AGENT_HANDLERS.get(
+        current_agent["name"]
+    )
+
+    # Prevent execution under an unsupported identity
     if handler is None or handler is not expected_handler:
 
         raise HTTPException(
             status_code=403,
-            detail="No approved implementation for selected agent"
+            detail="Unsupported agent implementation"
         )
 
-    # Execute the agent's assigned function
+    # Execute the approved agent function
     return handler(*args)
 
 # Identify which agent submitted incorrect work
@@ -195,16 +230,28 @@ def identify_responsible_agent(
     return None
 
 # Coordinate the complete multi-agent collaboration workflow
-def execute_task(sales):
+# Accept an optional controller for human supervision
+# Accept an existing task ID for background execution
+def execute_task(sales, controller=None, task_id=None):
 
-    # Create a unique identifier for this task
-    task_id = str(uuid.uuid4())
+        # Generate a new task ID only when one wasn't supplied
+    if task_id is None:
+        task_id = str(uuid.uuid4())
 
     # Store the actions performed during this task
     activity_logs = []
 
     # Record the task starting time
     start_time = datetime.now(timezone.utc)
+
+        # Allow the operator to monitor or stop agent selection
+    if controller:
+
+        controller.checkpoint(
+            agent="System",
+            action="Finding an eligible data analyst",
+            progress=10
+        )
 
     # ----------------------------------------
     # STEP 1: Select the data analysis agent
@@ -230,6 +277,15 @@ def execute_task(sales):
         )
     )
 
+        # Check for pause or stop requests before analysis
+    if controller:
+
+        controller.checkpoint(
+            agent=analyst["name"],
+            action="Analyzing sales data and calculating statistics",
+            progress=25
+        )
+
     # ----------------------------------------
     # STEP 2: Perform sales analysis
     # ----------------------------------------
@@ -247,6 +303,15 @@ def execute_task(sales):
             "Success"
         )
     )
+
+        # Display the automatic report writer discovery stage
+    if controller:
+
+        controller.checkpoint(
+            agent=analyst["name"],
+            action="Discovering a verified report writer",
+            progress=40
+        )
 
     # ----------------------------------------
     # STEP 3: Discover a report writing agent
@@ -275,6 +340,15 @@ def execute_task(sales):
         )
     )
 
+        # Allow human intervention before creating the report
+    if controller:
+
+        controller.checkpoint(
+            agent=reporter["name"],
+            action="Generating the sales intelligence report",
+            progress=55
+        )
+
     # ----------------------------------------
     # STEP 4: Generate the sales report
     # ----------------------------------------
@@ -292,6 +366,16 @@ def execute_task(sales):
             "Success"
         )
     )
+
+
+        # Display independent verification agent discovery
+    if controller:
+
+        controller.checkpoint(
+            agent=reporter["name"],
+            action="Discovering an independent verification agent",
+            progress=70
+        )
 
     # ----------------------------------------
     # STEP 5: Discover a verification agent
@@ -327,6 +411,15 @@ def execute_task(sales):
             "Success"
         )
     )
+
+        # Allow human intervention before report verification
+    if controller:
+
+        controller.checkpoint(
+            agent=verifier["name"],
+            action="Independently verifying report calculations",
+            progress=85
+        )
 
     # ----------------------------------------
     # STEP 6: Independently verify the report
@@ -435,14 +528,42 @@ def execute_task(sales):
         verifier
     ]
 
-    # Save the task and update reputation in one transaction
-    final_result = save_task(
-        task_result=task_result,
-        sales=sales,
-        participants=participants,
-        submitted_report=report,
-        responsible_agent_id=responsible_agent_id
+       # Give the operator one final opportunity to stop execution
+    # before reputation changes are permanently saved
+    if controller:
+
+        controller.checkpoint(
+            agent="Reputation Engine",
+            action="Preparing task history and reputation updates",
+            progress=95
+        )
+
+    # Recalculate completion time after all checkpoints
+    end_time = datetime.now(timezone.utc)
+
+    task_result["completed_at"] = end_time.isoformat()
+
+    task_result["execution_time_ms"] = round(
+        (end_time - start_time).total_seconds() * 1000,
+        2
     )
 
-    # Return the final result with reputation changes
-    return final_result
+    # Define the final database operation
+    def save_final_result():
+
+        # Save task history and reputation changes together
+        return save_task(
+            task_result=task_result,
+            sales=sales,
+            participants=participants,
+            submitted_report=report,
+            responsible_agent_id=responsible_agent_id
+        )
+
+    # Prevent cancelled background tasks from receiving rewards
+    if controller:
+
+        return controller.finalize(save_final_result)
+
+    # Support internal execution without a controller
+    return save_final_result()

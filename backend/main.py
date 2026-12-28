@@ -1,3 +1,46 @@
+# Import the three compulsory attack simulations
+from attacks.impersonation import simulate_impersonation
+
+from attacks.fake_reviews import simulate_fake_reviews
+
+from attacks.bad_work import simulate_bad_work
+
+
+# Import attack history and security statistics functions
+from core.attack_history import (
+    save_attack_result,
+    get_attack_history,
+    get_attack_statistics
+)
+
+
+# Read environment variables
+import os
+
+# Securely compare operator authorization keys
+import secrets
+
+# Locate the backend environment file
+from pathlib import Path
+
+# Load environment variables from .env
+from dotenv import load_dotenv
+
+# FastAPI dependencies and request headers
+from fastapi import Depends, Header
+
+# Import the shared background task controller
+from core.human_control import task_controller
+
+# Import agent management and quarantine functions
+from core.quarantine import (
+    suspend_agent,
+    restore_agent,
+    get_quarantined_agents,
+    get_control_history,
+    quarantine_existing_agents
+)
+
 # Import the multi-agent task execution engine
 from core.orchestrator import execute_task
 
@@ -49,20 +92,61 @@ from core.registry import (
     get_agent_by_id
 )
 
+# Load environment variables from the backend folder
+load_dotenv(
+    Path(__file__).resolve().parent / ".env"
+)
+
+
+# Read the private operator key from the environment
+OPERATOR_API_KEY = os.getenv("OPERATOR_API_KEY")
+
+
+# Validate administrative requests
+def verify_operator(
+    x_operator_key: str = Header(default="")
+):
+
+    # Prevent administrative access when no key is configured
+    if not OPERATOR_API_KEY:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Operator key is not configured"
+        )
+
+    # Compare the supplied key with the configured key
+    if not secrets.compare_digest(
+        x_operator_key.encode("utf-8"),
+        OPERATOR_API_KEY.encode("utf-8")
+    ):
+
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid operator authorization"
+        )
+
+    return True
+
 # Initialize all required services when the server starts
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    # Step 1: Create database tables
+
+    # Create all required database tables
     initialize_database()
 
-    # Step 2: Register our three default agents
+    # Register the default agents
     initialize_agents()
 
-    # Step 3: Generate and verify agent identities
+    # Initialize cryptographic identities
     initialize_agent_keys()
 
-    # Allow the backend to start accepting requests
+    # Check whether any previously stored agents
+    # require automatic quarantine
+    quarantine_existing_agents()
+
+    # Allow the backend to accept requests
     yield
 
 
@@ -217,19 +301,16 @@ def discover_partner(request: DiscoveryRequest):
     # Return the discovery result to the caller
     return result
 
-# Execute a complete sales analysis task
-# using the three collaborating agents
-@app.post("/api/tasks/execute")
-def run_task(request: TaskRequest):
+# Start a supervised task in the background
+# HTTP 202 means the task has been accepted for processing
+@app.post("/api/tasks/execute", status_code=202)
+def run_task(
+    request: TaskRequest,
+    operator: bool = Depends(verify_operator)
+):
 
-    # Extract validated sales data from the incoming request
-    sales_data = request.sales
-
-    # Pass the dataset to the multi-agent orchestrator
-    result = execute_task(sales_data)
-
-    # Return the analysis, report, verification and activity logs
-    return result
+    # Start background execution and immediately return the task ID
+    return task_controller.start_task(request.sales)
 
 
 # ----------------------------------------
@@ -332,3 +413,275 @@ def dashboard_statistics():
 
     # Return network performance and reputation statistics
     return get_dashboard_stats()
+
+
+# ========================================
+# ATTACK SIMULATION API ENDPOINTS
+# ========================================
+
+
+# ----------------------------------------
+# ATTACK 1: IMPERSONATION
+# ----------------------------------------
+
+@app.post("/api/attacks/impersonation")
+def run_impersonation_attack():
+
+    # Execute the isolated identity verification simulation
+    result = simulate_impersonation()
+
+    # Store the simulation evidence in the database
+    return save_attack_result(result)
+
+
+# ----------------------------------------
+# ATTACK 2: FAKE REVIEWS
+# ----------------------------------------
+
+@app.post("/api/attacks/fake-reviews")
+def run_fake_review_attack():
+
+    # Execute the synthetic reputation manipulation test
+    result = simulate_fake_reviews()
+
+    # Save and return the simulation result
+    return save_attack_result(result)
+
+
+# ----------------------------------------
+# ATTACK 3: BAD WORK
+# ----------------------------------------
+
+@app.post("/api/attacks/bad-work")
+def run_bad_work_attack():
+
+    # Execute the incorrect work verification simulation
+    result = simulate_bad_work()
+
+    # Save and return the simulation result
+    return save_attack_result(result)
+
+
+# ----------------------------------------
+# RUN ALL THREE ATTACK SIMULATIONS
+# ----------------------------------------
+
+@app.post("/api/attacks/run-all")
+def run_all_attacks():
+
+    # Store the three available simulation functions
+    simulations = [
+        simulate_impersonation,
+        simulate_fake_reviews,
+        simulate_bad_work
+    ]
+
+    # Store individual simulation results
+    results = []
+
+    # Execute each simulation independently
+    for simulation in simulations:
+
+        # Run the security simulation
+        result = simulation()
+
+        # Store its outcome in the database
+        save_attack_result(result)
+
+        # Add the result to the final response
+        results.append(result)
+
+    # Count the number of successful defenses
+    blocked_count = sum(
+        1 for result in results
+        if result["blocked"]
+    )
+
+    # Calculate the defense test pass percentage
+    defense_rate = round(
+        (blocked_count / len(results)) * 100,
+        2
+    )
+
+    # Return a combined security test report
+    return {
+        "total_simulations": len(results),
+
+        "blocked_attacks": blocked_count,
+
+        "failed_defenses": (
+            len(results) - blocked_count
+        ),
+
+        "defense_rate": defense_rate,
+
+        "results": results
+    }
+
+
+# ----------------------------------------
+# ATTACK HISTORY
+# ----------------------------------------
+
+@app.get("/api/attacks/history")
+def attack_history(
+
+    # Return the most recent 50 simulations by default
+    limit: int = Query(
+        default=50,
+        ge=1,
+        le=100
+    )
+):
+
+    # Retrieve previously executed attack simulations
+    return get_attack_history(limit)
+
+
+# ----------------------------------------
+# SECURITY STATISTICS
+# ----------------------------------------
+
+@app.get("/api/attacks/stats")
+def attack_statistics():
+
+    # Retrieve aggregated security test statistics
+    return get_attack_statistics()
+
+
+# ========================================
+# HUMAN CONTROL API ENDPOINTS
+# ========================================
+
+
+# Define the request body for manual agent interventions
+class InterventionRequest(BaseModel):
+
+    # Require an explanation for administrative actions
+    reason: str = Field(
+        min_length=5,
+        max_length=500
+    )
+
+
+# ----------------------------------------
+# LIVE TASK MONITORING
+# ----------------------------------------
+
+@app.get("/api/control/status")
+def get_current_task_status(
+    operator: bool = Depends(verify_operator)
+):
+
+    # Return the current agent, progress and live activity logs
+    return task_controller.get_status()
+
+
+# ----------------------------------------
+# PAUSE TASK
+# ----------------------------------------
+
+@app.post("/api/control/pause")
+def pause_current_task(
+    operator: bool = Depends(verify_operator)
+):
+
+    # Request the current task to pause
+    return task_controller.pause_task()
+
+
+# ----------------------------------------
+# RESUME TASK
+# ----------------------------------------
+
+@app.post("/api/control/resume")
+def resume_current_task(
+    operator: bool = Depends(verify_operator)
+):
+
+    # Continue a previously paused task
+    return task_controller.resume_task()
+
+
+# ----------------------------------------
+# EMERGENCY STOP
+# ----------------------------------------
+
+@app.post("/api/control/stop")
+def emergency_stop(
+    operator: bool = Depends(verify_operator)
+):
+
+    # Request cancellation of the running or paused task
+    return task_controller.stop_task()
+
+
+# ----------------------------------------
+# MANUALLY SUSPEND AGENT
+# ----------------------------------------
+
+@app.post("/api/control/agents/{agent_id}/suspend")
+def manually_suspend_agent(
+    agent_id: str,
+    request: InterventionRequest,
+    operator: bool = Depends(verify_operator)
+):
+
+    # Prevent an agent from participating in future operations
+    return suspend_agent(
+        agent_id=agent_id,
+        reason=request.reason
+    )
+
+
+# ----------------------------------------
+# MANUALLY RESTORE AGENT
+# ----------------------------------------
+
+@app.post("/api/control/agents/{agent_id}/restore")
+def manually_restore_agent(
+    agent_id: str,
+    request: InterventionRequest,
+    operator: bool = Depends(verify_operator)
+):
+
+    # Restore an eligible suspended agent
+    return restore_agent(
+        agent_id=agent_id,
+        reason=request.reason
+    )
+
+
+# ----------------------------------------
+# LIST QUARANTINED AGENTS
+# ----------------------------------------
+
+@app.get("/api/control/quarantined")
+def list_quarantined_agents(
+    operator: bool = Depends(verify_operator)
+):
+
+    # Retrieve agents automatically isolated by the system
+    return get_quarantined_agents()
+
+
+# ----------------------------------------
+# HUMAN INTERVENTION HISTORY
+# ----------------------------------------
+
+@app.get("/api/control/history")
+def control_history(
+
+    # Limit the number of control records returned
+    limit: int = Query(
+        default=50,
+        ge=1,
+        le=100
+    ),
+
+    # Require valid operator authentication
+    operator: bool = Depends(verify_operator)
+):
+
+    # Retrieve the latest human and automatic interventions
+    return get_control_history(limit)

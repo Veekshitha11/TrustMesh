@@ -30,7 +30,52 @@ def get_connection():
     return connection
 
 
+        # ----------------------------------------
+        # ATTACK HISTORY TABLE
+        # ----------------------------------------
 
+        # Store the results of all security simulations
+        # These records will be displayed on the dashboard
+    connection.execute("""
+            CREATE TABLE IF NOT EXISTS attack_history (
+
+                -- Unique identifier for each simulation
+                attack_id TEXT PRIMARY KEY,
+
+                -- Name of the simulated attack
+                attack_type TEXT NOT NULL,
+
+                -- Name of the synthetic malicious agent
+                attacker TEXT NOT NULL,
+
+                -- Explanation of the attempted attack
+                description TEXT NOT NULL,
+
+                -- Defense mechanism used by the network
+                defense TEXT NOT NULL,
+
+                -- 1 means blocked and 0 means successful
+                blocked INTEGER NOT NULL
+                    CHECK(blocked IN (0, 1)),
+
+                -- Attacker reputation before the simulation
+                previous_reputation INTEGER NOT NULL,
+
+                -- Attacker reputation after the simulation
+                new_reputation INTEGER NOT NULL,
+
+                -- Explanation of the simulation outcome
+                message TEXT NOT NULL,
+
+                -- Additional evidence from the simulation
+                details TEXT NOT NULL,
+
+                -- Time at which the simulation occurred
+                created_at TEXT NOT NULL
+            )
+        """)
+
+    
 # Initialize the database and create the required tables
 def initialize_database():
 
@@ -211,7 +256,37 @@ def initialize_database():
             )
         """)
 
+            # ----------------------------------------
+        # HUMAN CONTROL AND QUARANTINE HISTORY
+        # ----------------------------------------
 
+        # Store manual interventions and automatic
+        # quarantine decisions for future auditing
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS control_history (
+
+                -- Unique identifier for each control action
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                -- Type of action performed
+                action TEXT NOT NULL,
+
+                -- Agent affected by the action, if applicable
+                agent_id TEXT,
+
+                -- Task affected by the action, if applicable
+                task_id TEXT,
+
+                -- Who initiated the action
+                performed_by TEXT NOT NULL,
+
+                -- Explanation for the intervention
+                reason TEXT NOT NULL,
+
+                -- Automatically record the time of the action
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
 
         # Save the database changes permanently
         connection.commit()

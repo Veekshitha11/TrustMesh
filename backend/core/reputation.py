@@ -10,6 +10,12 @@ from decimal import Decimal
 # Import our existing database connection
 from database import get_connection
 
+# Automatically isolate agents with critically low reputation
+from core.quarantine import (
+    check_quarantine,
+    get_trust_level
+)
+
 
 # ----------------------------------------
 # REPUTATION CONFIGURATION
@@ -127,14 +133,36 @@ def update_reputation(
         agent_id
     ))
 
+        # Check whether the updated reputation requires quarantine
+    # This uses the same database transaction as the score update
+    quarantined = check_quarantine(
+        connection=connection,
+        agent_id=agent_id,
+        reputation=new_score,
+        task_id=task_id
+    )
+
+    # Determine the agent's current trust classification
+    trust_level = get_trust_level(new_score)
+
     # Return the details for frontend display
+       # Return the reputation update and quarantine information
     return {
         "agent_id": agent_id,
+
         "agent_name": agent["name"],
+
         "previous_score": previous_score,
+
         "new_score": new_score,
+
         "change": actual_change,
-        "reason": reason
+
+        "reason": reason,
+
+        "trust_level": trust_level,
+
+        "quarantined": quarantined
     }
 
 
@@ -291,3 +319,44 @@ def get_reputation_history(agent_id):
 
     finally:
         connection.close()
+
+# ----------------------------------------
+# VALIDATE PEER REVIEWS
+# ----------------------------------------
+
+# Direct peer ratings are not allowed to influence trust
+# Reputation can only be earned through verified task outcomes
+def validate_peer_review(
+    reviewer_id,
+    target_agent_id,
+    rating
+):
+
+    # Reject invalid rating values
+    if type(rating) is not int or not 1 <= rating <= 5:
+
+        return {
+            "accepted": False,
+            "points_awarded": 0,
+            "reason": "Invalid rating value"
+        }
+
+    # Prevent an agent from reviewing itself
+    if reviewer_id == target_agent_id:
+
+        return {
+            "accepted": False,
+            "points_awarded": 0,
+            "reason": "Self-reviews are not permitted"
+        }
+
+    # Even reviews from different accounts cannot
+    # directly increase an agent's reputation
+    return {
+        "accepted": False,
+        "points_awarded": 0,
+        "reason": (
+            "Peer ratings cannot increase reputation. "
+            "Only independently verified tasks earn trust."
+        )
+    }
