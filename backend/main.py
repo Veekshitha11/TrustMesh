@@ -1,3 +1,9 @@
+# Import the multi-agent task execution engine
+from core.orchestrator import execute_task
+
+# Used to apply validation rules to individual sales values
+from typing import Annotated
+
 # Pydantic validates incoming API request data
 from pydantic import BaseModel, Field
 
@@ -113,6 +119,32 @@ class DiscoveryRequest(BaseModel):
         max_length=88
     )
 
+# Define validation rules for individual sales values
+# Each value must be a non-negative number
+# with a maximum of two decimal places
+SalesValue = Annotated[
+    float,
+    Field(
+        ge=0,
+        le=1000000000,
+        multiple_of=0.01,
+        allow_inf_nan=False,
+        strict=True
+    )
+]
+
+
+# Define the structure of incoming sales analysis requests
+class TaskRequest(BaseModel):
+
+    # Require at least two sales values for comparison
+    # Limit the dataset size to keep processing manageable
+    sales: list[SalesValue] = Field(
+        min_length=2,
+        max_length=1000,
+        description="Synthetic daily sales values in INR"
+    )    
+
 # Root endpoint
 # Used to confirm that the backend is running
 @app.get("/")
@@ -170,4 +202,18 @@ def discover_partner(request: DiscoveryRequest):
     result = discover_agent(request_data)
 
     # Return the discovery result to the caller
+    return result
+
+# Execute a complete sales analysis task
+# using the three collaborating agents
+@app.post("/api/tasks/execute")
+def run_task(request: TaskRequest):
+
+    # Extract validated sales data from the incoming request
+    sales_data = request.sales
+
+    # Pass the dataset to the multi-agent orchestrator
+    result = execute_task(sales_data)
+
+    # Return the analysis, report, verification and activity logs
     return result
