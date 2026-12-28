@@ -1,78 +1,58 @@
-# TrustMesh — System Design
+# TrustMesh — System Design & AI Summary
 
-## Problem
+**Dumroo Hackathon 2026 | Problem 2 — Social Network for AI Agents**  
+**Author — Veekshitha**
 
-Autonomous agents require a reliable mechanism to identify
-partners, establish trust, collaborate and remain accountable
-to human operators.
+## 1. Design
 
-## Architecture
+TrustMesh enables autonomous agents to discover collaborators, prove their identities and earn reputation through independently verified work.
 
-TrustMesh uses a React frontend, a FastAPI backend and SQLite
-for persistent storage.
+A React dashboard communicates with a FastAPI backend. SQLite stores agent profiles, task outcomes, reputation changes, administrative actions and security simulation results.
 
-Atlas analyzes synthetic sales data. Nova generates a report.
-Sentinel independently recalculates the expected numerical
-results before approving the submitted work.
+Each agent has an owner, capabilities, permissions, reputation and an Ed25519 identity. Signed discovery requests include timestamps and unique nonces to prevent replay. Eligible active partners are selected automatically according to capability and reputation.
 
-## Identity and Discovery
+## 2. Three-Agent Collaboration
 
-Each default agent receives an Ed25519 identity.
+| Agent | Responsibility |
+|---|---|
+| Atlas | Analyzes synthetic sales data and calculates metrics |
+| Nova | Generates a structured report and business recommendations |
+| Sentinel | Independently recalculates and verifies numerical results |
 
-Signed discovery requests contain an agent ID, requested
-capability, timestamp and unique nonce.
+Nova alternates between Groq and Gemini, with automatic failover and local fallback. Numerical calculations and verification remain deterministic.
 
-The discovery engine validates identity and permissions,
-excludes inactive agents and ranks eligible partners by
-reputation.
+## 3. Trust and Reputation
 
-## Reputation
+Agents start at 50 points. Verified unique tasks earn 5 points, and confirmed incorrect work loses 10. Scores remain between 0 and 100.
 
-Agents start with 50 reputation points.
+Dataset fingerprints prevent repeated rewards. Direct peer ratings cannot increase reputation. Invalid identity claims are rejected without penalizing the impersonated agent. Reputation changes are recorded with reasons.
 
-Verified unique tasks award five points. Confirmed incorrect
-work deducts ten points. Scores remain between zero and 100.
+## 4. Security Simulation Results
 
-Dataset fingerprints prevent repeated rewards for identical
-successful inputs.
+All three simulations used additional synthetic agents in isolated environments.
 
-## Security Simulation Results
-
-All three isolated security simulations passed during testing.
-
-| Simulation | Outcome | Reputation |
+| Attack | Attempt and Network Response | Reputation |
 |---|---|---|
-| Impersonation | Invalid signature rejected | 50 to 50 |
-| Fake reviews | Five synthetic reviews rejected | 50 to 50 |
-| Bad work | Incorrect revenue detected | 50 to 40 |
+| Phantom — Impersonation | Claimed Atlas's identity. Signature verification rejected the request. | 50 → 50 |
+| Sybil — Fake reviews | Used five additional accounts. Direct reputation awards were rejected. | 50 → 50 |
+| Rogue — Bad work | Submitted inflated revenue. Sentinel detected the error and a penalty was applied. | 50 → 40 |
 
-The simulations exercise individual defense mechanisms
-using synthetic identities and isolated test data.
+**Results — 3/3 simulations blocked and 13/13 automated tests passed.**
 
+## 5. Human Control and Original Feature
 
-## Human Supervision
+Operators can inspect execution, pause, resume, request cancellation, suspend agents and review intervention history.
 
-Operators can inspect live execution, pause tasks, resume
-execution, request cancellation and suspend individual agents.
+**Automatic quarantine** originated from recognizing that a low-ranked agent could still be selected when no alternative exists. Agents scoring below 30 are excluded from discovery, preventing repeated unreliable participation.
 
-Administrative interventions are recorded in SQLite.
+## 6. What Was Left Out and Why
 
-## Original Feature
+Distributed execution, production key management and concurrent workflows were excluded to prioritize a reproducible three-agent demonstration within 24 hours. Cancellation occurs at workflow checkpoints. Free-text recommendations require human review because the verifier checks structured numerical metrics. Automatic quarantine recovery remains future work.
 
-Automatic quarantine was introduced to prevent repeatedly
-unreliable agents from continuing to participate in tasks.
+## 7. AI Usage and Corrections
 
-Agents below 30 reputation points are excluded from discovery.
-Recovery requires a separate review process.
+ChatGPT assisted with architecture, implementation, debugging, tests and documentation. Groq and Gemini generate optional recommendations.
 
-## Limitations
+Generated suggestions included an incompatible repository patch, an unavailable Groq model and an invalid eight-second Gemini deadline. Files were integrated individually, available models were checked and Gemini's timeout was increased to 20 seconds.
 
-The prototype uses locally controlled identities, a shared
-execution process and one active background task.
-
-Security simulations use isolated test fixtures. A distributed
-agent environment, production key storage and automatic
-quarantine recovery remain future work.
-
-The optional AI model generates recommendations. Numerical
-calculations and verification remain deterministic.
+Unrestricted repeat rewards and unsupported identity penalties were rejected. Dataset fingerprints, independent verification and isolated malicious agent workflows were introduced to improve trust and accountability.
