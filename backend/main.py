@@ -1,9 +1,10 @@
-# Import the three compulsory attack simulations
-from attacks.impersonation import simulate_impersonation
-
-from attacks.fake_reviews import simulate_fake_reviews
-
-from attacks.bad_work import simulate_bad_work
+# Import integrated malicious agent simulations
+# Each scenario runs in an isolated agent network
+from attacks.lab import (
+    simulate_impersonation,
+    simulate_fake_reviews,
+    simulate_bad_work
+)
 
 
 # Import attack history and security statistics functions

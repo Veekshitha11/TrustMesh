@@ -196,7 +196,7 @@ def generate_groq_response(prompt):
             temperature=0.2,
 
             # Limit the generated response length
-            max_completion_tokens=300
+            max_completion_tokens=1000
         )
 
         # Extract the generated text
@@ -232,7 +232,7 @@ def generate_gemini_response(prompt):
         api_key=api_key,
 
         http_options=types.HttpOptions(
-            timeout=8000
+            timeout=20000
         )
     ) as client:
 
