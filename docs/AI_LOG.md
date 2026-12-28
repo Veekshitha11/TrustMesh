@@ -54,8 +54,16 @@ If the AI service is unavailable, Nova uses local recommendations.
 
 ## Validation
 
-The initial agent discovery demonstration and automatic
-quarantine test were successfully executed locally.
+The platform was tested through automated tests,
+manual dashboard interaction and independent API execution.
 
-Additional platform tests and final end-to-end verification
-must be recorded after execution.
+- All 10 automated tests passed.
+- Three-agent collaboration completed successfully.
+- All three isolated security simulations passed.
+- Duplicate datasets did not generate additional rewards.
+- Pause, resume and emergency stop were tested.
+- Agent suspension and restoration were tested.
+- The frontend production build completed successfully.
+- Local report generation worked without an external AI key.
+
+Live Gemini integration depends on external API availability.

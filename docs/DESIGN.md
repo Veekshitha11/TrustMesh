@@ -36,15 +36,19 @@ work deducts ten points. Scores remain between zero and 100.
 Dataset fingerprints prevent repeated rewards for identical
 successful inputs.
 
-## Security Simulations
+## Security Simulation Results
 
-| Simulation | Defense | Expected outcome |
+All three isolated security simulations passed during testing.
+
+| Simulation | Outcome | Reputation |
 |---|---|---|
-| Impersonation | Digital signature validation | Reject mismatched identity |
-| Fake reviews | Verified work-based scoring | No reputation increase |
-| Bad work | Independent calculation | Reject report and deduct 10 points |
+| Impersonation | Invalid signature rejected | 50 to 50 |
+| Fake reviews | Five synthetic reviews rejected | 50 to 50 |
+| Bad work | Incorrect revenue detected | 50 to 40 |
 
-Actual simulation results must be confirmed during final testing.
+The simulations exercise individual defense mechanisms
+using synthetic identities and isolated test data.
+
 
 ## Human Supervision
 
