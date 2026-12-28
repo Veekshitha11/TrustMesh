@@ -1,13 +1,18 @@
-# Copy analytical results without modifying Atlas's output
+# Preserve the original analytical results
 from copy import deepcopy
 
-# Import Gemini recommendation service
+# Import our multi-provider AI service
 from core.ai_service import generate_ai_insights
 
 
-# Generate a local recommendation when Gemini is unavailable
+# ----------------------------------------
+# LOCAL FALLBACK RECOMMENDATIONS
+# ----------------------------------------
+
 def generate_recommendation(trend):
 
+    # Provide recommendations even when
+    # external AI services are unavailable
     if trend == "Increasing":
 
         return (
@@ -28,13 +33,16 @@ def generate_recommendation(trend):
     )
 
 
-# Nova generates reports using verified analytical inputs
+# ----------------------------------------
+# NOVA REPORT GENERATION
+# ----------------------------------------
+
 def generate_report(analysis):
 
-    # Preserve the original analysis
+    # Preserve Atlas's original calculations
     metrics = deepcopy(analysis)
 
-    # Retrieve calculated statistics
+    # Extract analytical information
     revenue = metrics["total_revenue"]
     average = metrics["average_sales"]
     highest = metrics["highest_sales"]
@@ -42,7 +50,7 @@ def generate_report(analysis):
     growth = metrics["growth_rate"]
     trend = metrics["trend"]
 
-    # Handle zero initial revenue
+    # Handle zero initial sales
     if growth is None:
 
         growth_text = (
@@ -56,8 +64,8 @@ def generate_report(analysis):
             f"Overall sales growth was {growth:.2f}%."
         )
 
-    # Generate the numerical summary deterministically
-    # This avoids relying on AI for mathematical calculations
+    # Generate numerical summaries using deterministic code
+    # External AI providers cannot modify our calculations
     summary = (
         f"Across {metrics['total_records']} days, "
         f"total revenue reached ₹{revenue:,.2f}, "
@@ -69,25 +77,42 @@ def generate_report(analysis):
         f"{growth_text}"
     )
 
-    # Attempt AI-powered recommendations
-    ai_insights = generate_ai_insights(metrics)
+    # Request AI recommendations using round robin
+    # and automatic provider failover
+    ai_result = generate_ai_insights(metrics)
 
-    # Select the correct recommendation source
-    if ai_insights:
+    # Use AI-generated recommendations when available
+    if ai_result["content"]:
 
-        recommendation = ai_insights
-        source = "Gemini AI"
+        recommendation = ai_result["content"]
+
+        source = ai_result["provider"] + " AI"
 
     else:
 
+        # Continue working when all providers are unavailable
         recommendation = generate_recommendation(trend)
+
         source = "Local Fallback"
 
-    # Return the report in the existing verification format
+    # Return the final structured report
     return {
         "title": "Sales Intelligence Report",
+
         "summary": summary,
+
         "metrics": metrics,
+
         "recommendation": recommendation,
-        "generation_source": source
+
+        # Display the actual successful provider
+        "generation_source": source,
+
+        # Record whether failover was necessary
+        "fallback_used": ai_result["fallback_used"],
+
+        # Record the providers that were attempted
+        "attempted_providers": (
+            ai_result["attempted_providers"]
+        )
     }

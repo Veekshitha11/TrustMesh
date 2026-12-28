@@ -6,10 +6,12 @@ from agents.verifier import verify_report
 # Import the existing reputation fingerprint function
 from core.reputation import generate_dataset_hash
 
-# Import the isolated defense simulations
-from attacks.impersonation import simulate_impersonation
-from attacks.fake_reviews import simulate_fake_reviews
-from attacks.bad_work import simulate_bad_work
+# Test the integrated malicious agent simulations
+from attacks.lab import (
+    simulate_impersonation,
+    simulate_fake_reviews,
+    simulate_bad_work
+)
 
 
 # Verify that Atlas calculates correct statistics
@@ -47,6 +49,8 @@ def test_correct_report(monkeypatch):
 
     # Disable external AI requests during automated tests
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    # Disable Groq as well to keep automated tests offline
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
     sales = [100, 200, 300]
 
@@ -66,6 +70,8 @@ def test_incorrect_report(monkeypatch):
 
     # Ensure tests run without external API requests
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    # Disable Groq as well to keep automated tests offline
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
     sales = [100, 200, 300]
 
